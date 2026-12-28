@@ -35,7 +35,8 @@ body{
   background-attachment:fixed;display:flex;align-items:center;justify-content:center;
   padding:clamp(20px,5vw,64px) max(clamp(16px,4vw,48px),env(safe-area-inset-right)) clamp(20px,5vw,64px) max(clamp(16px,4vw,48px),env(safe-area-inset-left));
 }
-.wrap{width:100%;max-width:1056px;display:grid;gap:clamp(18px,2.4vw,28px)}
+.wrap{position:relative;z-index:1;width:100%;max-width:1056px;display:grid;gap:clamp(18px,2.4vw,28px)}
+#snow{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
 
 /* top bar */
 .top{display:flex;align-items:center;justify-content:space-between;gap:12px 16px;flex-wrap:wrap}
@@ -84,7 +85,7 @@ h1{font-family:var(--serif);font-weight:700;font-size:clamp(2.6rem,7.2vw,4.1rem)
 .foot{color:var(--soft);font-size:15px;min-height:1.4em}
 
 /* toast */
-.toast{position:fixed;left:50%;bottom:max(24px,env(safe-area-inset-bottom));transform:translate(-50%,20px);opacity:0;background:#2b2023;border:1px solid var(--line);color:var(--ink);padding:10px 18px;border-radius:999px;font-size:14px;transition:.25s;pointer-events:none}
+.toast{z-index:5;position:fixed;left:50%;bottom:max(24px,env(safe-area-inset-bottom));transform:translate(-50%,20px);opacity:0;background:#2b2023;border:1px solid var(--line);color:var(--ink);padding:10px 18px;border-radius:999px;font-size:14px;transition:.25s;pointer-events:none}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -99,9 +100,10 @@ h1{font-family:var(--serif);font-weight:700;font-size:clamp(2.6rem,7.2vw,4.1rem)
   .hero{grid-template-columns:1fr;text-align:center;gap:20px}
   .photo{width:min(72%,240px)}
   .progress{text-align:left}
-  .timer{grid-template-columns:repeat(6,1fr);border-radius:24px}
-  .cell{grid-column:span 2;border-radius:18px}
-  .cell:nth-child(n+4){grid-column:span 3}
+  .timer{gap:clamp(4px,1.4vw,8px);padding:clamp(6px,1.8vw,10px);border-radius:20px}
+  .cell{border-radius:14px;padding:14px 2px 11px}
+  .num{font-size:clamp(1.3rem,7vw,2rem)}
+  .lab{font-size:clamp(7px,2.2vw,9.5px);letter-spacing:.05em;margin-top:8px}
   .foot{text-align:center}
 }
 @media (max-width:400px){.btn.share{padding:0 14px}.chip{padding:0 12px}.photo{width:min(80%,240px)}.photo figcaption{font-size:13px;white-space:nowrap}.photo figcaption b{font-size:11px;letter-spacing:.03em}}
@@ -110,6 +112,7 @@ h1{font-family:var(--serif);font-weight:700;font-size:clamp(2.6rem,7.2vw,4.1rem)
 </style>
 </head>
 <body>
+<canvas id="snow" aria-hidden="true"></canvas>
 <main class="wrap" id="app">
   <header class="top">
     <div class="live"><span class="dot" aria-hidden="true"></span><span id="liveLabel">Live countdown</span></div>
@@ -151,6 +154,67 @@ h1{font-family:var(--serif);font-weight:700;font-size:clamp(2.6rem,7.2vw,4.1rem)
 </main>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+
+<script>
+/* Snowfall: one fixed canvas behind the page, ~60fps rAF, pauses with the tab, off for reduced-motion. */
+(function () {
+  "use strict";
+  var c = document.getElementById("snow");
+  if (!c || (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches)) { if (c) c.remove(); return; }
+  var ctx = c.getContext("2d"), W = 0, H = 0, dpr = 1, flakes = [], raf = 0, last = 0;
+
+  function make(initial) {
+    var depth = Math.random();                    // 0 = far (small, slow, faint)  1 = near (big, fast, bright)
+    return {
+      x: Math.random() * W,
+      y: initial ? Math.random() * H : -10 - Math.random() * 40,
+      r: 0.8 + depth * 2.6,
+      v: 18 + depth * 52,                          // px per second
+      a: 0.35 + depth * 0.55,
+      ph: Math.random() * 6.283,                   // sway phase
+      sw: 0.4 + Math.random() * 0.9,               // sway speed
+      amp: 6 + depth * 22                          // sway width
+    };
+  }
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    var want = Math.max(40, Math.min(150, Math.round(W * H / 9500)));   // phones get fewer flakes
+    while (flakes.length < want) flakes.push(make(true));
+    flakes.length = want;
+  }
+  function frame(t) {
+    raf = requestAnimationFrame(frame);
+    var dt = Math.min(0.05, (t - last) / 1000 || 0.016); last = t;
+    ctx.clearRect(0, 0, W, H);
+    var wind = Math.sin(t / 5000) * 10;            // slow gust left/right
+    for (var i = 0; i < flakes.length; i++) {
+      var f = flakes[i];
+      f.y += f.v * dt;
+      f.ph += f.sw * dt;
+      var x = f.x + Math.sin(f.ph) * f.amp + wind * (f.r / 3);
+      if (f.y - f.r > H) { flakes[i] = f = make(false); }
+      ctx.beginPath();
+      ctx.fillStyle = "rgba(255,244,244," + f.a.toFixed(2) + ")";
+      ctx.arc(x, f.y, f.r, 0, 6.2832);
+      ctx.fill();
+      if (f.r > 2.2) {                              // soft glow on the nearest flakes
+        ctx.beginPath();
+        ctx.fillStyle = "rgba(255,200,200," + (f.a * 0.18).toFixed(3) + ")";
+        ctx.arc(x, f.y, f.r * 2.2, 0, 6.2832);
+        ctx.fill();
+      }
+    }
+  }
+  function start() { if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); } }
+  function stop() { cancelAnimationFrame(raf); raf = 0; }
+  window.addEventListener("resize", resize);
+  document.addEventListener("visibilitychange", function () { document.hidden ? stop() : start(); });
+  resize(); start();
+})();
+</script>
 <script>
 (function () {
   "use strict";
